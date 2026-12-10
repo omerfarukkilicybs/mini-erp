@@ -12,7 +12,7 @@ public class Product
 
     public bool IsLowStock => StockQuantity <= MinStockLevel;
 
-    public Product(int id, string sku, string name, int initialStock, int minStockLevel, decimal unitPrice)
+        public Product(int id, string sku, string name, int initialStock, int minStockLevel, decimal unitPrice)
     {
         if (string.IsNullOrWhiteSpace(sku))
             throw new ArgumentException("SKU boş olamaz.");
@@ -24,7 +24,7 @@ public class Product
             throw new ArgumentException("Kritik stok seviyesi negatif olamaz.");
         if (unitPrice < 0)
             throw new ArgumentException("Birim fiyat negatif olamaz.");
-        
+
         Id = id;
         Sku = sku.Trim().ToUpperInvariant();
         Name = name.Trim();
@@ -32,6 +32,17 @@ public class Product
         MinStockLevel = minStockLevel;
         UnitPrice = unitPrice;
         CreatedAt = DateTime.UtcNow;
+    }
+
+    public Product(int id, string sku, string name, int stockQuantity, int minStockLevel, decimal unitPrice, DateTime createdAt)
+    {
+        Id = id;
+        Sku = sku;
+        Name = name;
+        StockQuantity = stockQuantity;
+        MinStockLevel = minStockLevel;
+        UnitPrice = unitPrice;
+        CreatedAt = createdAt;
     }
 
     public void ApplyMovement(MovementType type, int quantity)

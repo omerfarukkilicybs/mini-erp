@@ -10,7 +10,13 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
 });
 
-builder.Services.AddSingleton<IInventoryService, InMemoryInventoryService>();
+var connString = Environment.GetEnvironmentVariable("DATABASE_URL");
+if (!string.IsNullOrWhiteSpace(connString))
+    builder.Services.AddSingleton<IInventoryService>(new
+PostgresInventoryService(connString));
+else
+    builder.Services.AddSingleton<IInventoryService,
+InMemoryInventoryService>();
 
 var app = builder.Build();
 
