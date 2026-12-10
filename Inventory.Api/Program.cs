@@ -1,39 +1,91 @@
+using System.Text.Json.Serialization;
+using Inventory.Core.Models;
+using Inventory.Core.Services;
+
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+});
+
+builder.Services.AddSingleton<IInventoryService, InMemoryInventoryService>();
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
 }
 
-var summaries = new[]
-{
-    "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
-};
+app.MapGet("/api/health", () => Results.Ok(new {status = "ok"}));
 
-app.MapGet("/weatherforecast", () =>
+app.MapGet("/api/products", (IInventoryService service) =>
+    Results.Ok(service.GetAllProducts()));
+
+app.MapGet("/api/products/low-stock", (IInventoryService service) =>
+    Results.Ok(service.GetLowStockProducts()));
+
+app.MapGet("/api/products/{id:int}", (int id, IInventoryService service) =>
 {
-    var forecast =  Enumerable.Range(1, 5).Select(index =>
-        new WeatherForecast
-        (
-            DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
-            Random.Shared.Next(-20, 55),
-            summaries[Random.Shared.Next(summaries.Length)]
-        ))
-        .ToArray();
-    return forecast;
-})
-.WithName("GetWeatherForecast");
+    var product = service.GetProductById(id);
+    return product is null
+        ? Results.NotFound(new { error = $"#{id} numaralı ürün bulunamadı." })
+        : Results.Ok(product);
+});
+
+app.MapPost("/api/products", (CreateProductRequest req, IInventoryService service) =>
+{
+    try
+    {
+        var created = service.CreateProduct(req.Sku, req.Name, req.InitialStock, req.MinStockLevel, req.UnitPrice);
+        return Results.Created($"/api/products/{created.Id}", created);
+    }
+    catch (ArgumentException ex)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
+    catch (InvalidOperationException ex)
+    {
+        return Results.Conflict(new { error = ex.Message });
+    }
+});
+
+app.MapPost("/api/products/{id:int}/movements", (int id, RecordMovementRequest req, IInventoryService service) =>
+{
+    try
+    {
+        var movement = service.RecordMovement(id, req.Type, req.Quantity, req.Reason);
+            return Results.Created($"/api/products/{id}/movements", movement);
+    }
+    catch (KeyNotFoundException ex)
+    {
+        return Results.NotFound(new { error = ex.Message });
+    }
+    catch (ArgumentException ex)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
+    catch (InvalidOperationException ex)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
+});
+
+app.MapGet("/api/products/{id:int}/movements", (int id, IInventoryService service) =>
+{
+    try
+    {
+        return Results.Ok(service.GetMovements(id));
+    }
+    catch (KeyNotFoundException ex)
+    {
+        return Results.NotFound(new { error = ex.Message });
+    }
+});
 
 app.Run();
 
-record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
-{
-    public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
-}
+record CreateProductRequest(string Sku, string Name, int InitialStock, int MinStockLevel, decimal UnitPrice);
+record RecordMovementRequest(MovementType Type, int Quantity, string Reason);
