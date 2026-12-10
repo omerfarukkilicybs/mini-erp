@@ -9,7 +9,7 @@ public class StockMovement
     public string Reason { get; private set; }
     public DateTime CreatedAt { get; private set; }
 
-    public StockMovement(int id, int productId, MovementType type, int quantity, string reason)
+        public StockMovement(int id, int productId, MovementType type, int quantity, string reason)
     {
         if (quantity <= 0)
             throw new ArgumentException("Miktar 0'dan büyük olmalıdır.");
@@ -20,5 +20,15 @@ public class StockMovement
         Quantity = quantity;
         Reason = string.IsNullOrWhiteSpace(reason) ? "-" : reason.Trim();
         CreatedAt = DateTime.UtcNow;
+    }
+
+    public StockMovement(int id, int productId, MovementType type, int quantity, string reason, DateTime createdAt)
+    {
+        Id = id;
+        ProductId = productId;
+        Type = type;
+        Quantity = quantity;
+        Reason = reason;
+        CreatedAt = createdAt;
     }
 }
