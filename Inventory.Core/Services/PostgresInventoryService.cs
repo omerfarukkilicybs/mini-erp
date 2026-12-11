@@ -36,6 +36,22 @@ public class PostgresInventoryService : IInventoryService
                 reason TEXT NOT NULL DEFAULT '-',
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             );
+
+            CREATE TABLE IF NOT EXISTS orders (
+                id SERIAL PRIMARY KEY,
+                customer_name TEXT NOT NULL,
+                total_amount NUMERIC(12, 2) NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+
+            CREATE TABLE IF NOT EXISTS order_items (
+                id SERIAL PRIMARY KEY,
+                order_id INT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+                product_id INT NOT NULL REFERENCES products(id),
+                product_name TEXT NOT NULL,
+                quantity INT NOT NULL CHECK (quantity > 0),
+                unit_price NUMERIC(12, 2) NOT NULL
+            );
             """, conn);
         cmd.ExecuteNonQuery();
     }
@@ -192,6 +208,119 @@ public class PostgresInventoryService : IInventoryService
         while (r.Read())
             list.Add(ReadMovement(r));
         return list;
+    }
+
+    public Order CreateOrder(string customerName, List<OrderLineInput> items)
+    {
+        if (string.IsNullOrWhiteSpace(customerName))
+            throw new ArgumentException("Müşteri adı boş olamaz.");
+        if (items is null || items.Count == 0)
+            throw new ArgumentException("Sipariş en az bir ürün içermelidir.");
+
+        using var conn = new NpgsqlConnection(_connectionString);
+        conn.Open();
+        using var tx = conn.BeginTransaction();
+
+        var orderItems = new List<OrderItem>();
+        foreach (var line in items)
+        {
+            if (line.Quantity <= 0)
+                throw new ArgumentException("Sipariş adedi 0'dan büyük olmalıdır.");
+
+            Product product;
+            using (var getCmd = new NpgsqlCommand(
+                "SELECT id, sku, name, stock_quantity, min_stock_level, unit_price, created_at FROM products WHERE id = @id FOR UPDATE;", conn, tx))
+            {
+                getCmd.Parameters.AddWithValue("id", line.ProductId);
+                using var r = getCmd.ExecuteReader();
+                if (!r.Read())
+                    throw new KeyNotFoundException($"#{line.ProductId} numaralı ürün bulunamadı.");
+                product = ReadProduct(r);
+            }
+
+            product.ApplyMovement(MovementType.Out, line.Quantity);
+
+            using (var updCmd = new NpgsqlCommand(
+                "UPDATE products SET stock_quantity = @stock WHERE id = @id;", conn, tx))
+            {
+                updCmd.Parameters.AddWithValue("stock", product.StockQuantity);
+                updCmd.Parameters.AddWithValue("id", product.Id);
+                updCmd.ExecuteNonQuery();
+            }
+
+            orderItems.Add(new OrderItem(product.Id, product.Name, line.Quantity, product.UnitPrice));
+        }
+
+        var total = orderItems.Sum(i => i.LineTotal);
+        int orderId;
+        DateTime createdAt;
+        using (var ordCmd = new NpgsqlCommand("""
+            INSERT INTO orders (customer_name, total_amount)
+            VALUES (@customer, @total)
+            RETURNING id, created_at;
+            """, conn, tx))
+        {
+            ordCmd.Parameters.AddWithValue("customer", customerName.Trim());
+            ordCmd.Parameters.AddWithValue("total", total);
+            using var r = ordCmd.ExecuteReader();
+            r.Read();
+            orderId = r.GetInt32(0);
+            createdAt = r.GetDateTime(1);
+        }
+
+        foreach (var item in orderItems)
+        {
+            using var itemCmd = new NpgsqlCommand("""
+                INSERT INTO order_items (order_id, product_id, product_name, quantity, unit_price)
+                VALUES (@oid, @pid, @pname, @qty, @price);
+                """, conn, tx);
+            itemCmd.Parameters.AddWithValue("oid", orderId);
+            itemCmd.Parameters.AddWithValue("pid", item.ProductId);
+            itemCmd.Parameters.AddWithValue("pname", item.ProductName);
+            itemCmd.Parameters.AddWithValue("qty", item.Quantity);
+            itemCmd.Parameters.AddWithValue("price", item.UnitPrice);
+            itemCmd.ExecuteNonQuery();
+
+            using var mvCmd = new NpgsqlCommand("""
+                INSERT INTO stock_movements (product_id, type, quantity, reason)
+                VALUES (@pid, @type, @qty, @reason);
+                """, conn, tx);
+            mvCmd.Parameters.AddWithValue("pid", item.ProductId);
+            mvCmd.Parameters.AddWithValue("type", MovementType.Out.ToString());
+            mvCmd.Parameters.AddWithValue("qty", item.Quantity);
+            mvCmd.Parameters.AddWithValue("reason", $"Order #{orderId}");
+            mvCmd.ExecuteNonQuery();
+        }
+
+        tx.Commit();
+        return new Order(orderId, customerName.Trim(), orderItems, total, createdAt);
+    }
+
+    public List<Order> GetAllOrders()
+    {
+        var orders = new List<Order>();
+        using var conn = new NpgsqlConnection(_connectionString);
+        conn.Open();
+
+        using var cmd = new NpgsqlCommand(
+            "SELECT id, customer_name, total_amount, created_at FROM orders ORDER BY id DESC;", conn);
+        using (var r = cmd.ExecuteReader())
+        {
+            while (r.Read())
+                orders.Add(new Order(r.GetInt32(0), r.GetString(1), new List<OrderItem>(), r.GetDecimal(2), r.GetDateTime(3)));
+        }
+
+        foreach (var order in orders)
+        {
+            using var itemCmd = new NpgsqlCommand(
+                "SELECT product_id, product_name, quantity, unit_price FROM order_items WHERE order_id = @oid ORDER BY id;", conn);
+            itemCmd.Parameters.AddWithValue("oid", order.Id);
+            using var ir = itemCmd.ExecuteReader();
+            while (ir.Read())
+                order.Items.Add(new OrderItem(ir.GetInt32(0), ir.GetString(1), ir.GetInt32(2), ir.GetDecimal(3)));
+        }
+
+        return orders;
     }
 
     private static Product ReadProduct(NpgsqlDataReader r) => new(
