@@ -91,7 +91,32 @@ app.MapGet("/api/products/{id:int}/movements", (int id, IInventoryService servic
     }
 });
 
+app.MapGet("/api/orders", (IInventoryService service) =>
+    Results.Ok(service.GetAllOrders()));
+
+app.MapPost("/api/orders", (CreateOrderRequest req, IInventoryService service) =>
+{
+    try
+    {
+        var order = service.CreateOrder(req.CustomerName, req.Items);
+        return Results.Created($"/api/orders/{order.Id}", order);
+    }
+    catch (KeyNotFoundException ex)
+    {
+        return Results.NotFound(new { error = ex.Message });
+    }
+    catch (ArgumentException ex)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
+    catch (InvalidOperationException ex)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
+}); 
+
 app.Run();
 
 record CreateProductRequest(string Sku, string Name, int InitialStock, int MinStockLevel, decimal UnitPrice);
 record RecordMovementRequest(MovementType Type, int Quantity, string Reason);
+record CreateOrderRequest(string CustomerName, List<OrderLineInput> Items);
