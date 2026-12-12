@@ -24,6 +24,8 @@ Transaction flow: [docs/workflow.md](docs/workflow.md)
 | `POST` | `/api/products` | Create product (`409` on duplicate SKU) |
 | `POST` | `/api/products/{id}/movements` | Record stock `In`/`Out` movement (`400` if insufficient stock) |
 | `GET` | `/api/products/{id}/movements` | Get movement history for a product |
+| `GET` | `/api/orders` | List all multi-item orders |
+| `POST` | `/api/orders` | Place an atomic multi-item order (`ROLLBACK` on insufficient stock) |
 
 ## Run with Docker Compose (API + PostgreSQL)
 
