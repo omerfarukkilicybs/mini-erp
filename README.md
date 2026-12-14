@@ -2,14 +2,23 @@
 
 [![CI](https://github.com/omerfarukkilicybs/mini-erp/actions/workflows/ci.yml/badge.svg)](https://github.com/omerfarukkilicybs/mini-erp/actions/workflows/ci.yml)
 
-An Inventory & Stock Movement Tracking backend built with **C# (.NET 10)**, **ASP.NET Core Web API**, **PostgreSQL (Npgsql Transactions)**, **Docker Compose**, and **GitHub Actions CI**.
+An Inventory, Stock Movement & Transactional Order Management web app built with **C# (.NET 10)**, **ASP.NET Core Web API**, **PostgreSQL 16 (Npgsql Transactions)**, **Docker Compose**, **GitHub Actions CI/CD (GHCR)**, and **Microsoft Azure Container Apps**.
+
+## Live Demo
+
+- **Web Dashboard & API:** https://mini-erp-api.bravestone-9c428136.polandcentral.azurecontainerapps.io
+- **Health Check:** https://mini-erp-api.bravestone-9c428136.polandcentral.azurecontainerapps.io/api/health
+
+*(Hosted on Azure Container Apps with scale-to-zero; first request after idle may take 10–15 seconds to wake up.)*
 
 ## Features
 
+- Interactive enterprise web dashboard (`Inventory.Api/wwwroot/index.html`) with sidebar navigation, KPI cards, SKU/name search, low-stock filter, movement history, and multi-item order creation
 - Product catalog with unique SKU enforcement and minimum stock threshold (`IsLowStock`)
 - Immutable stock movement ledger (`In` / `Out`) with negative-stock prevention
 - Transactional PostgreSQL persistence (`BEGIN` / `SELECT ... FOR UPDATE` / `COMMIT`)
 - Automatic `InMemoryInventoryService` fallback when `DATABASE_URL` is not set
+- Automated CI/CD: `dotnet test` + Docker smoke test + automatic `ghcr.io` image publish on every push to `main`
 
 Transaction flow: [docs/workflow.md](docs/workflow.md)
 
